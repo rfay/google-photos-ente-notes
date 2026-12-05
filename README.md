@@ -7,6 +7,52 @@ file timestamps and shell history.
 **It was two steps:** GooglePhotosTakeoutHelper Neo (GPTH) first, then upload of
 its output with the Ente desktop app.
 
+**Outcome:** 146,349 of the 146,370 files in GPTH's `ALL_PHOTOS` folder are in
+Ente, in one flat album. Albums, the Archive folder, 144 ARW files and 21 failed
+uploads are not. See [Next steps](#next-steps-cleanup-and-follow-up).
+
+## Why GPTH, and is it needed?
+
+A Takeout keeps most dates, locations and descriptions in a `.json` file next
+to each photo, not in the photo. Album folders hold extra copies of photos, and
+names get truncated. [GPTH](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo)
+reads the JSON and writes it into the files with ExifTool, merges the album
+copies, and fixes extensions. In this migration it wrote dates into 18,343
+files and GPS into 56,518 (67,435 files changed in all), and cut 155,263
+discovered files to 146,884. The result is a folder where each file carries its
+own metadata, usable by any photo tool, not only Ente. That is the "cleaner
+starting point", and many guides recommended it.
+
+Ente doesn't need it. Its [Google Photos import guide](https://ente.com/help/photos/migration/from-google-photos/)
+says the desktop app's **Upload → Google takeout** option reads the JSON
+sidecars itself, stores one copy of photos that are in several albums, and makes
+albums from the Takeout folders. It calls writing the JSON into the files
+optional. (In September, Ente desktop 1.7.29 on this machine logged parsing
+sidecars during a plain folder upload.) See also Ente's [migration FAQ](https://ente.com/help/photos/faq/migration).
+
+Going through GPTH cost this migration its albums, the Archive folder and the
+ARW files (details below). **For a library going only to Ente, use Ente's
+Takeout import.** Use GPTH when you also want files with embedded metadata for
+other uses, then check what the upload included.
+
+## Scripts
+
+All are read-only on the photos. Each runs on the machine with the drive, or
+pass an SSH host as the first argument (or `HOST=`) to run it there. Set
+`DRIVE=` if the drive is not `/Volumes/ExtremeSSD`. Their output files contain
+file names, so keep them private.
+
+| Script | What it does |
+| --- | --- |
+| [`scripts/investigate.sh`](scripts/investigate.sh) | File counts in the GPTH output, Ente upload results per session, quick raw/MOV check by name |
+| [`scripts/ente-upload-check.sh`](scripts/ente-upload-check.sh) | Reconciles `ALL_PHOTOS` with the Ente log; lists files with no upload in `~/ente-not-uploaded.txt`. `UNTIL=YYYY-MM-DD` ignores later log lines |
+| [`scripts/raw-check.sh`](scripts/raw-check.sh) | Finds where Takeout raw/MOV files went in the GPTH output, by content |
+| [`scripts/takeout-forensics.sh`](scripts/takeout-forensics.sh) | Collects evidence (layout, logs, tool versions, shell history) of how a migration was done |
+
+```bash
+scripts/ente-upload-check.sh tb-macos-amd64-3
+```
+
 ## Before you start
 
 - An external drive. The ZIPs (~390 GB) plus GPTH output (~370 GB) came to
@@ -75,7 +121,21 @@ dimensions for small files whose header GPTH rewrote) gave:
 
 So the ARW files are missing from the output and from Ente; the rest are
 there under new extensions. Searching the output for `.cr2` or `.dng` finds
-almost nothing, which looks like data loss but is not.
+almost nothing, which looks like data loss but is not. `scripts/raw-check.sh`
+does this matching.
+
+**Why GPTH skipped the ARW files:** it finds media by extension, through the
+Dart `mime` package plus its own list of extra extensions. In v6.2.1 that list
+is `.mp`, `.mv`, `.dng`, `.cr2` and `.cover`
+([`constants.dart`](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/blob/v6.2.1/lib/common/constants/constants.dart)),
+and `mime` does not know `.arw`, so GPTH never saw them. Its log does not
+mention them. The current release, v6.4.3, has the same list, so other raw
+formats such as `.NEF` are probably skipped too (not tested).
+
+**Why the raw files were JPEGs:** likely Google's Storage saver backup
+quality, which keeps a compressed copy ([Google Photos help](https://support.google.com/photos/answer/6220791)).
+Not confirmed for this library. Either way, the Takeout has no raw data for
+them.
 
 ## 5. Upload with Ente
 
@@ -137,15 +197,55 @@ missing.
 - Unzipping the ZIPs by hand (this was done, then set aside as `Takeout.bak`;
   GPTH used its own extraction).
 
-## Still to do from this migration
+## Next steps, cleanup and follow-up
 
-- Upload the 144 ARW files left in `gpth-extraction`.
-- Upload `Special Folders/Archive` (and `Trash`, if wanted).
-- Retry the 21 files that failed to upload.
-- Recreate albums in Ente if they matter: the upload was one flat album.
+Not all of this may be worth doing; it is the list of known gaps and loose ends.
+
+### Fill the gaps in Ente
+
+1. **The 21 failed uploads.** `scripts/ente-upload-check.sh` lists them in
+   `~/ente-not-uploaded.txt`. Upload them to the same album. Six are motion
+   photos that failed when the app ran out of memory, so upload them on their
+   own, after restarting the app.
+2. **The 144 ARW files** in `gpth-extraction`, still next to their JSON
+   sidecars. Ente's **Google takeout** import of that folder should read the
+   dates from the sidecars. Try a few first.
+3. **`Special Folders/Archive`** (473 files): upload, then archive them in Ente.
+   `Trash` (41) is probably not wanted.
+4. **Albums**, if they matter. Neither option has been tried:
+   - Upload `gpth-output/Albums` with **Separate albums**. When a file is
+     already in the account, Ente adds it to the new album without uploading it
+     again (`addedSymlink` in the log). Ente may not follow GPTH's symlinks:
+     test with one album.
+   - Import a new Takeout with Ente's importer. **This would duplicate about
+     67,000 photos:** GPTH changed those files, so they no longer match the
+     Takeout originals, and Ente would upload them as new files.
+
+### Check before deleting anything
+
+- Compare Ente's count with 146,370 minus the 21 missing files.
+- Spot-check dates on old photos, scans and screenshots.
+- Make sure another backup exists.
+
+### Cleanup, once checked
+
+- `Takeout.bak`, the hand-unzipped copy, is not needed: the ZIPs are the
+  originals.
+- `gpth-extraction`, once the ARW files are handled, holds only JSON sidecars
+  and 5 other files (2 PNG, 2 PDF, 1 without an extension). Look at those first.
+- Keep the ZIPs and `gpth-output` until the Ente copy is checked.
+- Keep the Google Photos library until then too.
+- The scripts leave lists in `/tmp` and `~/raw-check.txt`,
+  `~/raw-check-content.txt` and `~/ente-not-uploaded.txt`.
+
+### Upstream
+
+- GPTH Neo skips `.arw` silently (see above). Not reported yet; an issue at
+  <https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/issues> would help
+  the next person.
 
 ## Worth trying next time
 
-Not done in this migration: the Ente desktop app can import Takeout ZIPs
-directly (<https://ente.com/help/photos/migration/from-google-photos/>). Test it
-on a small export first and compare dates, albums and raw files.
+Skip GPTH and use the Ente desktop app's **Google takeout** import on the
+unzipped Takeout (see [Why GPTH](#why-gpth-and-is-it-needed)). Test it on a
+small export first and compare dates, albums, motion photos and raw files.
