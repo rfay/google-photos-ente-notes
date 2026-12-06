@@ -9,7 +9,8 @@ its output with the Ente desktop app.
 
 **Outcome:** 146,349 of the 146,370 files in GPTH's `ALL_PHOTOS` folder went
 to Ente in August, in one flat album. Albums, the Archive folder, 144 ARW files
-and 21 failed uploads did not; all but the albums were added in December. See
+and 21 failed uploads did not. All of those were added in December, and a
+second family account's photos were moved into the main account. See
 [Next steps](#next-steps-cleanup-and-follow-up).
 
 ## Why GPTH, and is it needed?
@@ -223,9 +224,10 @@ test made duplicates.
 
 ### Fill the gaps in Ente
 
-These were done on 5 December 2026, from the second account, using clone
-copies (`cp -c`, no extra space on APFS) in an `ente-followup` folder on the
-drive:
+These were done on 5 December 2026 using clone copies (`cp -c`, no extra space
+on APFS) in an `ente-followup` folder on the drive. They were first uploaded
+from the second account, then again from the main account (see
+[Moving the second account's photos](#moving-the-second-accounts-photos-into-the-main-account)):
 
 1. **The 21 failed uploads**, listed by `scripts/ente-upload-check.sh`: all
    uploaded. The 6 motion photos went in a separate batch after restarting the
@@ -278,6 +280,68 @@ a GPTH-based library. **It would duplicate about 67,000 photos:** GPTH changed
 those files, so they no longer match the Takeout originals, and Ente would
 upload them as new files.
 
+### Moving the second account's photos into the main account
+
+Ente does not share face labels or person groupings between accounts, even
+within a family plan, so the household now uses one account for both people.
+The second account's photos had to move into the main one. Ente has no
+ownership transfer, so that means export, then upload from the main account.
+
+**Export with the CLI, not the desktop app.** The desktop app's export takes
+every photo in every album the account can see, including albums shared with
+it (`savedCollectionFiles` in Ente's `export.ts`, with no owner filter). Here
+it offered 76,222 items, mostly the main library shared back, which would not
+have fit on the drive. The
+[Ente CLI](https://ente.com/help/cli/) (the new one, 0.4.7 here; the older Go
+CLI is deprecated) can leave out albums owned by other accounts:
+
+```bash
+ente account login --app=photos
+ente photos usage
+ente photos album list
+ente photos export --exclude-shared --hardlinks /Volumes/ExtremeSSD/second-account-export
+```
+
+- `ente photos usage` gives the number of files the account owns (942 here);
+  `album list` has an OWNER column.
+- The export had one folder per album plus `Uncategorized`, which holds the
+  account's own files that sit only in someone else's album. That is how the
+  follow-ups above, uploaded into the main album, were still exported.
+- `--hardlinks` writes a photo once and hard-links it into its other album
+  folders. Unlike symlinks, hard links are ordinary files to Ente's uploader.
+- Each album folder has a `metadata/` subfolder of Ente JSON. A motion photo's
+  video is named `NAME.MP.MP` next to `NAME.MP.jpg`.
+- The CLI keeps its login secret in the macOS keychain, so run it in a terminal
+  on the Mac itself; over SSH it fails with "User interaction is not allowed".
+  `ENTE_CLI_VAULT_KEY` (from `ente vault key generate`) is the unattended
+  alternative.
+
+**Upload from the main account.** The exported album of phone photos went
+into the main album with **Upload → Folder** (choose a single album if Ente
+asks about the `metadata` subfolder). The follow-ups were uploaded again from
+the `ente-followup` folders rather than from the export, because those kept
+the original names and the Google JSON for the ARW dates. Everything uploaded
+as new files (`uploaded`), as expected, since the main account did not own
+them.
+
+**Partner-shared photos are skipped by default in this case.** The 144 ARW
+photos came into the main Google library through Google Photos partner
+sharing, which their JSON records. Ente's **Google takeout** import skips such
+photos when its **Partner shared photos** option is off (`partnerShared` in the
+log, `includePartnerSharedFiles` in the code). The first try from the main
+account skipped all 144 and made 4 empty albums from the Takeout's year
+folders. Again with the option on and **Import to existing album**, all 144
+uploaded.
+
+**The desktop app crashed** (`render-process-gone`) twice while uploading the
+473-file Archive folder, both times about 20 minutes in. Uploading the same
+folder again finished it: Ente skipped what was already in the album
+(`alreadyUploaded`) and uploaded the rest.
+
+Order: upload the main account's copies first, check the log, then end the
+sharing of the main album with the second account. Ending it first would take
+the second account's copies out of the album before the replacements arrive.
+
 ### Check before deleting anything
 
 - Compare Ente's count with 146,370 minus the 21 missing files.
@@ -292,7 +356,9 @@ upload them as new files.
   and 5 other files (2 PNG, 2 PDF, 1 without an extension). Look at those first.
 - Keep the ZIPs and `gpth-output` until the Ente copy is checked.
 - Keep the Google Photos library until then too.
-- Delete the `ente-followup` folder once its uploads are checked.
+- Delete the `ente-followup` folder and the second account's export folders
+  once their uploads are checked.
+- Log the CLI out on that Mac: `ente account logout`.
 - The scripts leave lists in `/tmp` and `~/raw-check.txt`,
   `~/raw-check-content.txt` and `~/ente-not-uploaded.txt`.
 
