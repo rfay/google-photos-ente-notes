@@ -7,9 +7,10 @@ file timestamps and shell history.
 **It was two steps:** GooglePhotosTakeoutHelper Neo (GPTH) first, then upload of
 its output with the Ente desktop app.
 
-**Outcome:** 146,349 of the 146,370 files in GPTH's `ALL_PHOTOS` folder are in
-Ente, in one flat album. Albums, the Archive folder, 144 ARW files and 21 failed
-uploads are not. See [Next steps](#next-steps-cleanup-and-follow-up).
+**Outcome:** 146,349 of the 146,370 files in GPTH's `ALL_PHOTOS` folder went
+to Ente in August, in one flat album. Albums, the Archive folder, 144 ARW files
+and 21 failed uploads did not; all but the albums were added in December. See
+[Next steps](#next-steps-cleanup-and-follow-up).
 
 ## Why GPTH, and is it needed?
 
@@ -201,23 +202,51 @@ missing.
 
 Not all of this may be worth doing; it is the list of known gaps and loose ends.
 
+### Upload from the account that owns the library
+
+Ente only treats a file as "already uploaded" if the **logged-in account owns**
+a file with the same name and content hash
+([`upload-manager.ts`](https://github.com/ente-io/ente/blob/main/web/apps/photos/src/services/upload-manager.ts)
+filters on `ownerID`; `areFilesSame` in
+[`upload-service.ts`](https://github.com/ente-io/ente/blob/main/web/packages/gallery/services/upload/upload-service.ts)).
+A photo you can see only because another account shared it does not count, and
+uploading it again makes a new copy owned by you. Then the log says `uploaded`
+rather than `addedSymlink`.
+
+In a family plan with several Ente accounts, check which account is logged in
+(Settings shows the email) before any follow-up upload. Here the main library
+was uploaded from one account, and the follow-ups below from another account
+that had the main album shared with it. The follow-ups worked (that account can
+add to the shared album) but are owned by the second account, and a first album
+test made duplicates.
+
 ### Fill the gaps in Ente
 
-1. **The 21 failed uploads.** `scripts/ente-upload-check.sh` lists them in
-   `~/ente-not-uploaded.txt`. Upload them to the same album. Six are motion
-   photos that failed when the app ran out of memory, so upload them on their
-   own, after restarting the app.
-2. **The 144 ARW files** in `gpth-extraction`, still next to their JSON
-   sidecars. Ente's **Google takeout** import of that folder should read the
-   dates from the sidecars. Try a few first.
-3. **`Special Folders/Archive`** (473 files): upload, then archive them in Ente.
-   `Trash` (41) is probably not wanted.
-4. **Albums**, if they matter. Neither option has been tried:
-   - Upload `gpth-output/Albums` with **Separate albums**. When a file is
-     already in the account, Ente adds it to the new album without uploading it
-     again (`addedSymlink` in the log). Ente may not follow GPTH's symlinks:
-     test with one album.
-   - Import a new Takeout with Ente's importer. **This would duplicate about
+These were done on 5 December 2026, from the second account, using clone
+copies (`cp -c`, no extra space on APFS) in an `ente-followup` folder on the
+drive:
+
+1. **The 21 failed uploads**, listed by `scripts/ente-upload-check.sh`: all
+   uploaded. The 6 motion photos went in a separate batch after restarting the
+   app.
+2. **The 144 ARW files** from `gpth-extraction`, copied with their JSON sidecars
+   in the Takeout folder layout and uploaded with **Upload → Google takeout →
+   Unzipped folder**: all uploaded, and Ente logged parsing each sidecar.
+3. **`Special Folders/Archive`** (473 files, 446 photos and videos): the app
+   crashed partway; uploading the folder again uploaded the rest and added the
+   already-uploaded ones to the album (`addedSymlink`). `Trash` was skipped.
+4. **Albums**: in progress.
+   - Uploading a folder from `gpth-output/Albums` does nothing: Ente ignores
+     the symlinks GPTH makes, so the folder looks empty, with no message.
+   - Copies of the album folders with real files (clone copies made by
+     following each symlink) upload. A single folder needs its album created
+     by hand. Uploading one parent folder with **Separate albums** should
+     create one album per subfolder, named after it (not yet tried).
+   - It must be done from the account that owns the main library, or every
+     photo is uploaded again (see above). Test with one album, then check the
+     log for `addedSymlink`.
+   - Importing a new Takeout with Ente's importer is not a way to get albums.
+     **It would duplicate about
      67,000 photos:** GPTH changed those files, so they no longer match the
      Takeout originals, and Ente would upload them as new files.
 
@@ -235,6 +264,7 @@ Not all of this may be worth doing; it is the list of known gaps and loose ends.
   and 5 other files (2 PNG, 2 PDF, 1 without an extension). Look at those first.
 - Keep the ZIPs and `gpth-output` until the Ente copy is checked.
 - Keep the Google Photos library until then too.
+- Delete the `ente-followup` folder once its uploads are checked.
 - The scripts leave lists in `/tmp` and `~/raw-check.txt`,
   `~/raw-check-content.txt` and `~/ente-not-uploaded.txt`.
 
