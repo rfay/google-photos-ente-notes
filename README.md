@@ -38,7 +38,7 @@ other uses, then check what the upload included.
 
 ## Scripts
 
-All are read-only on the photos. Each runs on the machine with the drive, or
+They never change the photos. Each runs on the machine with the drive, or
 pass an SSH host as the first argument (or `HOST=`) to run it there. Set
 `DRIVE=` if the drive is not `/Volumes/ExtremeSSD`. Their output files contain
 file names, so keep them private.
@@ -49,6 +49,7 @@ file names, so keep them private.
 | [`scripts/ente-upload-check.sh`](scripts/ente-upload-check.sh) | Reconciles `ALL_PHOTOS` with the Ente log; lists files with no upload in `~/ente-not-uploaded.txt`. `UNTIL=YYYY-MM-DD` ignores later log lines |
 | [`scripts/raw-check.sh`](scripts/raw-check.sh) | Finds where Takeout raw/MOV files went in the GPTH output, by content |
 | [`scripts/takeout-forensics.sh`](scripts/takeout-forensics.sh) | Collects evidence (layout, logs, tool versions, shell history) of how a migration was done |
+| [`scripts/make-album-folders.sh`](scripts/make-album-folders.sh) | Makes uploadable album folders from GPTH's symlinks (APFS clones named after the `ALL_PHOTOS` files); writes only under `DEST` |
 
 ```bash
 scripts/ente-upload-check.sh tb-macos-amd64-3
@@ -235,20 +236,47 @@ drive:
 3. **`Special Folders/Archive`** (473 files, 446 photos and videos): the app
    crashed partway; uploading the folder again uploaded the rest and added the
    already-uploaded ones to the album (`addedSymlink`). `Trash` was skipped.
-4. **Albums**: in progress.
-   - Uploading a folder from `gpth-output/Albums` does nothing: Ente ignores
-     the symlinks GPTH makes, so the folder looks empty, with no message.
-   - Copies of the album folders with real files (clone copies made by
-     following each symlink) upload. A single folder needs its album created
-     by hand. Uploading one parent folder with **Separate albums** should
-     create one album per subfolder, named after it (not yet tried).
-   - It must be done from the account that owns the main library, or every
-     photo is uploaded again (see above). Test with one album, then check the
-     log for `addedSymlink`.
-   - Importing a new Takeout with Ente's importer is not a way to get albums.
-     **It would duplicate about
-     67,000 photos:** GPTH changed those files, so they no longer match the
-     Takeout originals, and Ente would upload them as new files.
+4. **Albums**: recreated from GPTH's album folders. See
+   [How the albums were added](#how-the-albums-were-added).
+
+### How the albums were added
+
+GPTH's `--albums shortcut` mode makes `Albums/` and `Untitled Albums/` folders of
+symlinks into `ALL_PHOTOS` (153 albums, 6,202 links here). Getting them into Ente
+without uploading the photos again took four findings:
+
+1. **Ente ignores symlinks.** Uploading a folder from `gpth-output/Albums`
+   does nothing, with no message: the folder looks empty to Ente.
+2. **Real files work, and cost no space as APFS clones.**
+   [`scripts/make-album-folders.sh`](scripts/make-album-folders.sh) copies each
+   album folder with `cp -c`, following the links.
+3. **Each copy must have the name of the file in `ALL_PHOTOS`, not of the
+   link.** Ente links an already-uploaded file only when name and content both
+   match. When GPTH renames a file to avoid a clash (`IMG_1234(1).jpg`), the
+   album link keeps the old name (`IMG_1234.jpg`); 879 of the 6,202 links here
+   differ like that. A first run named the copies after the links, and Ente
+   uploaded those files again. The script uses the target's name.
+4. **Upload from the account that owns the photos** (see
+   [above](#upload-from-the-account-that-owns-the-library)), or every photo
+   uploads again.
+
+Then:
+
+1. Test with one album folder: **Upload → Folder**, **New album**, named after
+   the folder. The log should show `addedSymlink`, not `uploaded`.
+2. Upload the parent folder of all album folders: **Upload → Folder → New
+   album → Separate albums**. Ente creates one album per subfolder, named after
+   it, before it starts on the files, so the albums show 0 items at first.
+3. If any copies uploaded as new files, Ente's **Free up space → Duplicates**
+   finds them: it compares content, not names. Check one group first.
+
+Deleting an album you don't want: choose **Keep photos**. **Delete photos**
+removes those photos from every album.
+
+Importing a new Takeout with Ente's importer is not a way to get albums onto
+a GPTH-based library. **It would duplicate about 67,000 photos:** GPTH changed
+those files, so they no longer match the Takeout originals, and Ente would
+upload them as new files.
 
 ### Check before deleting anything
 
